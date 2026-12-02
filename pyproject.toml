@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "photon-ring"
+version = "0.1.0"
+description = "Schwarzschild null geodesics, photon rings, and the inverse problem, with no dependencies"
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+authors = [{ name = "lindz", url = "https://github.com/cndoin" }]
+keywords = ["black-hole", "gravitational-lensing", "schwarzschild", "photon-ring", "astrophysics"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Astronomy",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[tool.setuptools]
+packages = ["photonring"]
+
+[project.urls]
+Homepage = "https://github.com/cndoin/photon-ring"

@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ["3.8", "3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      # No install step on purpose: the package has no dependencies and the tests
+      # import it from the working tree. If someone adds a dependency, the
+      # "stdlib only" step below fails, which is the intended outcome.
+      - name: stdlib only
+        run: python tools/check_no_deps.py
+
+      - name: physics tests
+        run: python -m unittest discover -s tests -v
+
+      - name: self-check against published values
+        run: python -m photonring.cli check
+
+      - name: render figures
+        run: python -m photonring.cli render out
+
+      - name: figures are well formed
+        shell: bash
+        run: |
+          set -e
+          for f in out/*.svg; do
+            head -c 100 "$f" | grep -q '<svg' || { echo "bad: $f"; exit 1; }
+            tail -c 20 "$f" | grep -q '</svg>' || { echo "unclosed: $f"; exit 1; }
+            if grep -q '<script' "$f"; then echo "script tag in $f"; exit 1; fi
+            echo "ok: $f ($(wc -c < "$f") bytes)"
+          done
+
+  mutation:
+    name: mutation check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: the suite must fail when the physics is broken
+        run: python tools/mutation_check.py
