@@ -17,6 +17,8 @@ import unittest
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from photonring._fsutil import write_text  # noqa: E402
+
 MUTATIONS = [
     (
         "photonring/geodesic.py",
@@ -172,10 +174,10 @@ def main() -> int:
 
         write_journal(journal, path, original)
         try:
-            target.write_text(mutant, encoding="utf-8", newline="\n")
+            write_text(target, mutant)
             res = run_suite()
         finally:
-            target.write_text(original, encoding="utf-8", newline="\n")
+            write_text(target, original)
             journal.unlink(missing_ok=True)
 
         print(f"\n[{description}]")
@@ -218,7 +220,7 @@ def restore_pending(journal) -> None:
     try:
         data = json.loads(journal.read_text(encoding="utf-8"))
         target = ROOT / data["path"]
-        target.write_text(data["content"], encoding="utf-8", newline="\n")
+        write_text(target, data["content"])
         print(f"recovered {data['path']} from a previous interrupted run")
     except (ValueError, KeyError, OSError) as exc:
         print(f"could not recover from the journal: {exc}")

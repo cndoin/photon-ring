@@ -19,6 +19,7 @@ import pathlib
 import sys
 
 from . import geodesic, inverse, lens, render
+from ._fsutil import write_text
 
 
 def _force_utf8_stdio() -> None:
@@ -116,8 +117,8 @@ def cmd_render(args) -> int:
     out.mkdir(parents=True, exist_ok=True)
     geo = render.render_trace_svg()
     img = render.render_image_svg(theta_source=args.theta)
-    (out / "geodesics.svg").write_text(geo, encoding="utf-8", newline="\n")
-    (out / "image.svg").write_text(img, encoding="utf-8", newline="\n")
+    write_text(out / "geodesics.svg", geo)
+    write_text(out / "image.svg", img)
     print(f"wrote {out/'geodesics.svg'}  ({len(geo)} bytes)")
     print(f"wrote {out/'image.svg'}  ({len(img)} bytes)")
     return 0

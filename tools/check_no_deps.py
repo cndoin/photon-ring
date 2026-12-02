@@ -14,8 +14,8 @@ import sys
 
 # Everything the standard library provides at 3.8 that this package may use.
 ALLOWED = {
-    "__future__", "argparse", "ast", "math", "pathlib", "sys", "os",
-    "unittest", "subprocess", "tempfile", "json", "typing", "dataclasses",
+    "__future__", "argparse", "ast", "io", "json", "math", "os", "pathlib",
+    "subprocess", "sys", "tempfile", "typing", "unittest", "dataclasses",
 }
 
 
