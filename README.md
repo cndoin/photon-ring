@@ -250,11 +250,18 @@ Every subcommand takes `--json`.
   EHT masses are themselves inferred assuming GR. The honest statement is "GR with
   these masses and distances predicts a shadow of this size, and the measured ring
   is of that size."
+- **The renderer is not novel.** [oseiskar/black-hole](https://github.com/oseiskar/black-hole)
+  is the same artifact (277 stars) and
+  [iAART/aart](https://github.com/iAART/aart) is the professional version of the
+  photon-ring work (57 stars, used in published research). The photon-ring
+  geometry is a solved, published problem.
 - **Trending #1 is not achievable and this README will not pretend otherwise.**
-  The measured ceiling for a black-hole visualisation repository is roughly 2,700
-  stars, accumulated over years; the runner-up in that category has 381. See
-  [`docs/research-trending.md`](docs/research-trending.md) for the numbers and the
-  reasoning.
+  Of 1,141 repositories matching "black hole simulation", 19 have more than 10
+  stars and 4 have more than 100. The top two are 2,688 and 381 — a 7× gap that
+  code quality does not explain. See
+  [`docs/prior-art.md`](docs/prior-art.md) for the survey and a realistic estimate,
+  and [`docs/research-trending.md`](docs/research-trending.md) for the category
+  ceilings.
 
 ---
 
