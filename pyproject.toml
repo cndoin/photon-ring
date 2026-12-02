@@ -20,6 +20,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 
+[project.scripts]
+photonring = "photonring.cli:main"
+
 [tool.setuptools]
 packages = ["photonring"]
 

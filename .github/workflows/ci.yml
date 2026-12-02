@@ -46,7 +46,10 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: self-check against published values
-        run: python -m photonring.cli check
+        run: python -m photonring check
+
+      - name: EHT comparison
+        run: python -m photonring compare
 
       - name: render figures
         run: python -m photonring.cli render out
@@ -72,3 +75,12 @@ jobs:
           python-version: "3.12"
       - name: the suite must fail when the physics is broken
         run: python tools/mutation_check.py
+
+  web:
+    name: web pages
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: pages are self-contained
+        run: python tools/check_web.py

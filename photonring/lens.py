@@ -26,7 +26,26 @@ import math
 
 from . import geodesic
 
-DEMAGNIFICATION_PER_TURN = math.exp(-math.pi)
+# A note on the word "turn", because it has caused a real confusion here.
+#
+# Successive images in the ladder are separated by Delta(phi) = pi, i.e. half a
+# revolution around the hole. In the strong-deflection limit d(defl)/d(ln b) -> -1,
+# so Delta(ln b) = -pi and each step demagnifies by exp(-pi).
+#
+# So exp(-pi) is the demagnification PER IMAGE ORDER, which is per half
+# revolution. An earlier version of this file called that quantity
+# DEMAGNIFICATION_PER_TURN and called the per-full-revolution value
+# DEMAGNIFICATION_PER_HALF_TURN, which is exactly backwards from how `wave.py`
+# words the same thing ("e_folding_per_half_orbit"). Two modules using "turn" to
+# mean two different rotations is a bug waiting to be written.
+#
+# The unambiguous names are below, and the old ones remain as aliases so nothing
+# that already imports them breaks.
+DEMAGNIFICATION_PER_IMAGE_ORDER = math.exp(-math.pi)        # per Delta(phi)=pi
+DEMAGNIFICATION_PER_FULL_REVOLUTION = math.exp(-2.0 * math.pi)
+
+# aliases, kept for compatibility
+DEMAGNIFICATION_PER_TURN = DEMAGNIFICATION_PER_IMAGE_ORDER
 DEMAGNIFICATION_PER_HALF_TURN = math.exp(-0.5 * math.pi)
 
 
