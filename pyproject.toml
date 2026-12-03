@@ -9,7 +9,7 @@ description = "Schwarzschild null geodesics, photon rings, and the inverse probl
 readme = "README.md"
 requires-python = ">=3.8"
 license = { text = "MIT" }
-authors = [{ name = "lindz", url = "https://github.com/cndoin" }]
+authors = [{ name = "lindz" }]
 keywords = ["black-hole", "gravitational-lensing", "schwarzschild", "photon-ring", "astrophysics"]
 classifiers = [
     "Development Status :: 4 - Beta",
