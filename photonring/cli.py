@@ -88,19 +88,30 @@ DISTANCE_UNITS = {
 
 _UNIT_NAMES = ", ".join(sorted(DISTANCE_UNITS))
 
+_SHADOW_MODEL = "Schwarzschild distant-observer small-angle approximation"
+_SHADOW_APPLICABILITY = (
+    "Requires b_c/D << 1. Ratios b_c/D >= 1 are clearly outside this "
+    "approximation and are rejected; passing that boundary is not a precision "
+    "or validity guarantee. A finite-distance shadow is not computed."
+)
+
+
+def _require_positive_finite(value: float, label: str) -> None:
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError("%s must be finite and positive, got %r" % (label, value))
+
 
 def _distance_to_metres(value: float, unit: str) -> float:
     """Convert a distance to metres, or say which units are accepted."""
     if not isinstance(value, float) and not isinstance(value, int):
         raise ValueError("distance must be a number, got %r" % (value,))
-    if value <= 0.0:
-        raise ValueError("distance must be positive, got %r" % (value,))
+    _require_positive_finite(value, "distance")
     key = str(unit).strip()
-    if key in DISTANCE_UNITS:
-        return float(value) * DISTANCE_UNITS[key]
     for name, size in DISTANCE_UNITS.items():
         if name.lower() == key.lower():
-            return float(value) * size
+            metres = float(value) * size
+            _require_positive_finite(metres, "converted distance in metres")
+            return metres
     raise ValueError("unknown distance unit %r; use one of %s" % (unit, _UNIT_NAMES))
 
 
@@ -158,17 +169,37 @@ def _shadow_working(mass_msun: float, distance_m: float) -> dict:
     """
     if not isinstance(mass_msun, float) and not isinstance(mass_msun, int):
         raise ValueError("mass must be a number, got %r" % (mass_msun,))
-    if mass_msun <= 0.0:
-        raise ValueError("mass must be positive, got %r" % (mass_msun,))
-    if distance_m <= 0.0:
-        raise ValueError("distance must be positive, got %r m" % (distance_m,))
+    _require_positive_finite(mass_msun, "mass")
+    _require_positive_finite(distance_m, "distance in metres")
 
     mass_kg = float(mass_msun) * M_SUN
     r_g = G * mass_kg / (C_LIGHT * C_LIGHT)          # GM/c^2, a length [m]
     bc_package = geodesic.critical_impact_parameter(r_g)
     bc_explicit = 3.0 * math.sqrt(3.0) * G * mass_kg / (C_LIGHT * C_LIGHT)
 
+    # Valid decimal inputs can still overflow or underflow in SI conversion.
+    # Reject unrepresentable intermediates rather than claim a measured angle.
+    for label, value in (("mass in kilograms", mass_kg),
+                         ("gravitational radius", r_g),
+                         ("Schwarzschild radius", 2.0 * r_g),
+                         ("critical impact parameter", bc_package),
+                         ("explicit critical impact parameter", bc_explicit)):
+        _require_positive_finite(value, label)
+
+    # b_c/D is the distant-observer small-angle approximation, not an
+    # angular radius valid at arbitrary observer distance. Reject the obvious
+    # non-small-angle region; this is not a claim that every smaller ratio
+    # is sufficiently small for a particular precision requirement.
+    if distance_m <= bc_package:
+        raise ValueError("distant-observer shadow approximation requires b_c/D << 1; "
+                         "input has b_c/D >= 1")
     theta_rad = bc_package / distance_m
+    theta_uas = theta_rad / UAS
+    diameter_uas = 2.0 * theta_rad / UAS
+    for label, value in (("angular radius in radians", theta_rad),
+                         ("angular radius in microarcseconds", theta_uas),
+                         ("angular diameter in microarcseconds", diameter_uas)):
+        _require_positive_finite(value, label)
     return {
         "mass_msun": float(mass_msun),
         "mass_kg": mass_kg,
@@ -180,8 +211,8 @@ def _shadow_working(mass_msun: float, distance_m: float) -> dict:
         "b_c_relative_difference": abs(bc_package - bc_explicit) / bc_explicit,
         "b_c_over_schwarzschild_radius": bc_package / (2.0 * r_g),
         "theta_rad": theta_rad,
-        "angular_radius_uas": theta_rad / UAS,
-        "angular_diameter_uas": 2.0 * theta_rad / UAS,
+        "angular_radius_uas": theta_uas,
+        "angular_diameter_uas": diameter_uas,
     }
 
 
@@ -227,7 +258,9 @@ def _wants_json(args) -> bool:
 
 def _emit_json(payload: dict) -> None:
     """One JSON object, and nothing else, on stdout."""
-    print(json.dumps(payload, indent=2))
+    # NaN and Infinity are not JSON numbers. Serialize completely before
+    # writing so main() can report a single valid error object on failure.
+    print(json.dumps(payload, indent=2, allow_nan=False))
 
 
 def _add_json(parser) -> None:
@@ -403,10 +436,12 @@ def cmd_check(args) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_render(args) -> int:
+    # Validate the requested source before creating files or doing the
+    # expensive trace. An invalid angle must not leave a broken SVG behind.
+    img = render.render_image_svg(theta_source=args.theta)
     out = pathlib.Path(args.directory)
     out.mkdir(parents=True, exist_ok=True)
     geo = render.render_trace_svg()
-    img = render.render_image_svg(theta_source=args.theta)
     write_text(out / "geodesics.svg", geo)
     write_text(out / "image.svg", img)
 
@@ -446,6 +481,10 @@ def cmd_fit(args) -> int:
             "observed_ratios": fit["observed_ratios"],
             "fitted_screen_radii": fit["fitted_screen_radii"],
             "observations": fit["observations"],
+            "observation_orders": fit["observation_orders"],
+            "fit_anchor_order": fit["fit_anchor_order"],
+            "order_assumption": fit["order_assumption"],
+            "observed_ratio_orders": fit["observed_ratio_orders"],
             "mass_recoverable": fit["mass_recoverable"],
             "why_not_mass": fit["why_not_mass"],
         })
@@ -453,11 +492,12 @@ def cmd_fit(args) -> int:
 
     print(f"source angular radius = {fit['source_angular_radius']:.12g} rad")
     print(f"rms residual          = {fit['rms_residual']:.3e}")
+    print(f"fit anchor            = winding order {fit['fit_anchor_order']} ({fit['order_assumption']})")
     print(f"predicted ratio       = {fit['predicted_ratio']:.12f}  (e^-pi)")
     print()
     print("observed consecutive ratios:")
-    for i, r in enumerate(fit["observed_ratios"]):
-        print(f"  order {i} -> {i+1}:  {r:.12f}")
+    for (i, j), r in zip(fit["observed_ratio_orders"], fit["observed_ratios"]):
+        print(f"  order {i} -> {j}:  {r:.12f}")
     print()
     print("mass is not recoverable from shape alone:")
     print(f"  {fit['why_not_mass']}")
@@ -486,6 +526,8 @@ def cmd_shadow(args) -> int:
         _emit_json({
             "command": "shadow",
             "ok": True,
+            "model": _SHADOW_MODEL,
+            "applicability": _SHADOW_APPLICABILITY,
             "input": {
                 "mass_msun": work["mass_msun"],
                 "mass_kg": work["mass_kg"],
@@ -516,6 +558,8 @@ def cmd_shadow(args) -> int:
         return 0
 
     print("Schwarzschild shadow, angular size")
+    print(f"  model: {_SHADOW_MODEL}")
+    print(f"  applicability: {_SHADOW_APPLICABILITY}")
     print()
     print("  formula")
     print("    b_c   = 3*sqrt(3) * G * M / c^2      critical impact parameter [m]")
@@ -768,6 +812,9 @@ BENCH_CASES = (
 
 
 def cmd_bench(args) -> int:
+    _require_positive_finite(args.seconds, "benchmark seconds")
+    if args.repeat < 1:
+        raise ValueError("benchmark repeat must be at least one")
     resolution = _clock_resolution_seconds()
     rows = []
     for name, call, fn, note in BENCH_CASES:
@@ -822,7 +869,26 @@ def cmd_bench(args) -> int:
 # ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(
+    # Argument errors occur before a subcommand Namespace exists. Retain
+    # argparse's usage exit code (2) but keep the requested machine-readable
+    # format for these failures too. A token after -- is positional, not a flag.
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    option_end = arguments.index("--") if "--" in arguments else len(arguments)
+    json_requested = "--json" in arguments[:option_end]
+    command = arguments[0] if arguments and not arguments[0].startswith("-") else None
+
+    class _CLIParser(argparse.ArgumentParser):
+        def error(self, message):
+            if json_requested:
+                _emit_json({
+                    "command": command,
+                    "ok": False,
+                    "error": "ArgumentError: " + message,
+                })
+                self.exit(2)
+            super().error(message)
+
+    p = _CLIParser(
         prog="photonring",
         description="Schwarzschild null geodesics, photon rings, and the inverse "
                     "problem, with no dependencies.")
@@ -850,7 +916,7 @@ def main(argv=None) -> int:
     f.set_defaults(func=cmd_fit)
 
     s = sub.add_parser("shadow",
-                       help="angular size of a shadow, in microarcseconds")
+                       help="distant-observer shadow angular size, in microarcseconds")
     s.add_argument("--mass", type=float, required=True,
                    help="black hole mass, in solar masses")
     s.add_argument("--distance", type=float, required=True,
@@ -877,14 +943,14 @@ def main(argv=None) -> int:
     _add_json(b)
     b.set_defaults(func=cmd_bench)
 
-    args = p.parse_args(argv)
+    args = p.parse_args(arguments)
 
     # A failure in a subcommand is a message on stderr and exit 1, not a
     # traceback: in --json mode stdout must stay parseable. The exit code is
     # unchanged either way, since an uncaught exception also exits 1.
     try:
         return args.func(args)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, OverflowError) as exc:
         if _wants_json(args):
             _emit_json({
                 "command": getattr(args, "command", None),

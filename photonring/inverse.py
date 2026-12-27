@@ -90,6 +90,8 @@ def predict_ring_radii(theta_source: float, mass: float = 1.0,
     which is the whole answer. The geometric pile-up against r = 1 with ratio
     exp(-pi) per order is visible directly in that expression.
     """
+    if not math.isfinite(theta_source):
+        raise ValueError("source angular radius must be finite")
     if theta_source <= 0.0:
         raise ValueError("source angular radius must be positive")
     if n_images < 1:
@@ -127,44 +129,63 @@ def fit_source_radius(observed_screen_radii, mass: float = 1.0) -> dict:
     So it is used only for a consistency report, not for the fit. Including it in
     the formula was a bug: it made the recovered theta negative.
     """
-    observed = [r for r in observed_screen_radii if r is not None]
-    if not observed:
+    # Preserve the original indices across missing observations. A one-item
+    # input is the existing special case: it denotes the first winding image.
+    supplied = list(observed_screen_radii)
+    single = len(supplied) == 1
+    indexed = [(1 if single else k, r) for k, r in enumerate(supplied)
+               if r is not None]
+    if not indexed:
         raise ValueError("no usable radii")
+    observation_orders = [k for k, _ in indexed]
+    observed = [r for _, r in indexed]
     for r in observed:
+        if not math.isfinite(r):
+            raise ValueError("observed screen radii must be finite")
         if r <= 1.0:
             raise ValueError("a radius <= 1 is inside the shadow")
 
-    # Winding orders are indices >= 1. If only one radius was supplied, it is
-    # treated as order 1, which is the only assumption that makes the problem
-    # solvable at all -- and it is stated rather than hidden.
-    if len(observed) >= 2:
-        winding = observed[1:]
-    else:
-        winding = observed
+    winding = [(k, r - 1.0) for k, r in indexed if k >= 1]
+    if not winding:
+        raise ValueError("need at least one observed winding image")
 
-    excess = [r - 1.0 for r in winding]
-    if excess[0] <= 0.0:
-        raise ValueError("no positive excess; the radii do not look like winding images")
+    # Invert the first available winding order, not its position in a
+    # compressed list: ln(r_k - 1) = C - theta - k*pi.
+    anchor_order, anchor_excess = winding[0]
+    theta = _STRONG_C - anchor_order * math.pi - math.log(anchor_excess)
+    if theta <= 0.0:
+        raise ValueError("winding radius implies a non-positive source angular radius; "
+                         "expected a positive radius in the model")
 
-    # r_k - 1 = exp(C - theta - k*pi) with k the winding index; the first element
-    # here is order 1, so k = 1.
-    theta = _STRONG_C - math.pi - math.log(excess[0])
+    # Only consecutive winding orders have the reference ratio exp(-pi).
+    # Gaps imply exp(-gap*pi), and must not be presented as consecutive.
+    ratios = []
+    ratio_orders = []
+    for (prev_order, prev_excess), (order, excess) in zip(winding, winding[1:]):
+        if order == prev_order + 1:
+            ratios.append(excess / prev_excess)
+            ratio_orders.append([prev_order, order])
 
-    ratios = [excess[i] / excess[i - 1] for i in range(1, len(excess))
-              if excess[i - 1] > 0.0]
-
-    predicted = predict_ring_radii(max(theta, 1e-12), mass,
-                                   n_images=len(observed))
-    fitted = [e["screen_radius"] for e in predicted]
+    # The same leading-order model as predict_ring_radii, evaluated at the
+    # actual observed orders. Order 0 remains only a consistency diagnostic.
+    fitted = [1.0 + math.exp(_STRONG_C - (theta + k * math.pi))
+              for k in observation_orders]
     rms = math.sqrt(sum((p - q) ** 2 for p, q in zip(fitted, observed))
                     / len(observed))
+    if not math.isfinite(rms) or any(not math.isfinite(r) for r in ratios):
+        raise ValueError("fit residual or observed ratio is outside the finite range")
 
     return {
         "source_angular_radius": theta,
         "fitted_screen_radii": fitted,
         "rms_residual": rms,
         "observations": observed,
+        "observation_orders": observation_orders,
+        "fit_anchor_order": anchor_order,
+        "order_assumption": ("single radius assumed to be winding order 1" if single
+                             else "sequence indices are image orders starting at 0"),
         "observed_ratios": ratios,
+        "observed_ratio_orders": ratio_orders,
         "predicted_ratio": math.exp(-math.pi),
         "mass_recoverable": False,
         "why_not_mass": ("screen radii are ratios to b_c = 3*sqrt(3)*M, so M "

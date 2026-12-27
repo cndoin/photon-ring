@@ -552,6 +552,48 @@ class TestInverseProblem(unittest.TestCase):
         for r in fit["observed_ratios"]:
             self.assertAlmostEqual(r, math.exp(-math.pi), places=10)
 
+    def test_single_radius_fits_the_assumed_winding_order(self):
+        radii = [r["screen_radius"] for r in inverse.predict_ring_radii(0.5, n_images=4)]
+        fit = inverse.fit_source_radius([radii[1]])
+        self.assertAlmostEqual(fit["source_angular_radius"], 0.5, places=10)
+        self.assertAlmostEqual(fit["fitted_screen_radii"][0], radii[1], places=12)
+        self.assertLess(fit["rms_residual"], 1e-12)
+        self.assertEqual(fit["observation_orders"], [1])
+        self.assertEqual(fit["fit_anchor_order"], 1)
+
+    def test_missing_rings_preserve_their_winding_orders(self):
+        radii = [r["screen_radius"] for r in inverse.predict_ring_radii(0.5, n_images=4)]
+        fit = inverse.fit_source_radius([radii[0], None, radii[2], radii[3]])
+        self.assertAlmostEqual(fit["source_angular_radius"], 0.5, places=10)
+        self.assertEqual(fit["observation_orders"], [0, 2, 3])
+        self.assertEqual(fit["fit_anchor_order"], 2)
+        self.assertEqual(fit["observed_ratio_orders"], [[2, 3]])
+        self.assertAlmostEqual(fit["observed_ratios"][0], math.exp(-math.pi), places=10)
+        self.assertLess(fit["rms_residual"], 1e-12)
+
+    def test_missing_direct_and_intermediate_rings_do_not_fake_consecutive_ratios(self):
+        radii = [r["screen_radius"] for r in inverse.predict_ring_radii(0.5, n_images=4)]
+        fit = inverse.fit_source_radius([None, radii[1], None, radii[3]])
+        self.assertAlmostEqual(fit["source_angular_radius"], 0.5, places=10)
+        self.assertEqual(fit["observation_orders"], [1, 3])
+        self.assertEqual(fit["observed_ratios"], [])
+        self.assertEqual(fit["observed_ratio_orders"], [])
+        self.assertLess(fit["rms_residual"], 1e-12)
+
+    def test_single_observation_at_explicit_order_two(self):
+        radii = [r["screen_radius"] for r in inverse.predict_ring_radii(0.5, n_images=4)]
+        fit = inverse.fit_source_radius([None, None, radii[2]])
+        self.assertAlmostEqual(fit["source_angular_radius"], 0.5, places=10)
+        self.assertEqual(fit["observation_orders"], [2])
+        self.assertEqual(fit["fit_anchor_order"], 2)
+        self.assertLess(fit["rms_residual"], 1e-12)
+
+    def test_refuses_impossible_source_or_missing_winding_order(self):
+        with self.assertRaisesRegex(ValueError, "winding"):
+            inverse.fit_source_radius([1.02, None])
+        with self.assertRaisesRegex(ValueError, "positive"):
+            inverse.fit_source_radius([1.02, 1.2])
+
     def test_refuses_to_invent_a_mass(self):
         rings = inverse.predict_ring_radii(0.1, n_images=4)
         observed = [r["screen_radius"] for r in rings]
