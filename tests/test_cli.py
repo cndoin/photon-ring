@@ -54,6 +54,58 @@ class TestNumericCLI(unittest.TestCase):
                 self.error_json("shadow", "--mass=" + mass,
                                 "--distance=" + distance, "--unit=" + unit)
 
+    def test_shadow_rejects_distances_clearly_outside_far_field_domain(self):
+        # For one solar mass r_s ~2954 m and b_c ~7675 m. Neither an observer
+        # at 1 m (inside the horizon) nor at 5000 m satisfies b_c/D << 1.
+        for distance in ("1", "5000"):
+            with self.subTest(distance=distance):
+                result = self.run_cli("shadow", "--mass=1", "--unit=m",
+                                      "--distance=" + distance, "--json")
+                self.assertEqual(result.returncode, 1, msg=result.stdout)
+                data = json.loads(result.stdout, parse_constant=_reject_non_json_number)
+                self.assertFalse(data["ok"])
+                self.assertIn("distant", data["error"])
+
+    def test_shadow_labels_the_far_field_approximation(self):
+        result = self.run_cli("shadow", "--mass=6.5e9", "--distance=16.8", "--json")
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        data = json.loads(result.stdout, parse_constant=_reject_non_json_number)
+        self.assertIn("distant-observer", data["model"])
+        self.assertIn("b_c/D << 1", data["applicability"])
+        self.assertAlmostEqual(data["result"]["angular_diameter_uas"], 39.6983, places=4)
+
+    def test_json_argument_errors_keep_usage_exit_and_machine_readable_output(self):
+        for args in (
+            ("shadow", "--mass=abc", "--distance=16.8"),
+            ("shadow", "--mass=1"),
+            ("fit", "1.02", "xxx"),
+            ("compare", "--target=bad"),
+            ("bench", "--repeat=x"),
+        ):
+            with self.subTest(args=args):
+                result = self.run_cli(*args, "--json")
+                self.assertEqual(result.returncode, 2)
+                self.assertEqual(result.stderr, "")
+                data = json.loads(result.stdout, parse_constant=_reject_non_json_number)
+                self.assertEqual(data["command"], args[0])
+                self.assertFalse(data["ok"])
+                self.assertIn("error", data)
+
+    def test_text_usage_and_help_remain_argparse_output(self):
+        result = self.run_cli("shadow", "--mass=abc", "--distance=16.8")
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("invalid float value", result.stderr)
+        help_result = self.run_cli("shadow", "--help", "--json")
+        self.assertEqual(help_result.returncode, 0)
+        self.assertIn("--mass", help_result.stdout)
+        # After the explicit option terminator, --json is a positional token,
+        # not a request for JSON output.
+        positional = self.run_cli("fit", "--", "--json")
+        self.assertEqual(positional.returncode, 2)
+        self.assertEqual(positional.stdout, "")
+        self.assertIn("invalid float value", positional.stderr)
+
     def test_fit_rejects_nonfinite_and_overflowing_observations(self):
         for value in ("nan", "inf", "1e308"):
             with self.subTest(value=value):

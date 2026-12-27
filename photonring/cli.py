@@ -88,6 +88,13 @@ DISTANCE_UNITS = {
 
 _UNIT_NAMES = ", ".join(sorted(DISTANCE_UNITS))
 
+_SHADOW_MODEL = "Schwarzschild distant-observer small-angle approximation"
+_SHADOW_APPLICABILITY = (
+    "Requires b_c/D << 1. Ratios b_c/D >= 1 are clearly outside this "
+    "approximation and are rejected; passing that boundary is not a precision "
+    "or validity guarantee. A finite-distance shadow is not computed."
+)
+
 
 def _require_positive_finite(value: float, label: str) -> None:
     if not math.isfinite(value) or value <= 0.0:
@@ -179,6 +186,13 @@ def _shadow_working(mass_msun: float, distance_m: float) -> dict:
                          ("explicit critical impact parameter", bc_explicit)):
         _require_positive_finite(value, label)
 
+    # b_c/D is the distant-observer small-angle approximation, not an
+    # angular radius valid at arbitrary observer distance. Reject the obvious
+    # non-small-angle region; this is not a claim that every smaller ratio
+    # is sufficiently small for a particular precision requirement.
+    if distance_m <= bc_package:
+        raise ValueError("distant-observer shadow approximation requires b_c/D << 1; "
+                         "input has b_c/D >= 1")
     theta_rad = bc_package / distance_m
     theta_uas = theta_rad / UAS
     diameter_uas = 2.0 * theta_rad / UAS
@@ -512,6 +526,8 @@ def cmd_shadow(args) -> int:
         _emit_json({
             "command": "shadow",
             "ok": True,
+            "model": _SHADOW_MODEL,
+            "applicability": _SHADOW_APPLICABILITY,
             "input": {
                 "mass_msun": work["mass_msun"],
                 "mass_kg": work["mass_kg"],
@@ -542,6 +558,8 @@ def cmd_shadow(args) -> int:
         return 0
 
     print("Schwarzschild shadow, angular size")
+    print(f"  model: {_SHADOW_MODEL}")
+    print(f"  applicability: {_SHADOW_APPLICABILITY}")
     print()
     print("  formula")
     print("    b_c   = 3*sqrt(3) * G * M / c^2      critical impact parameter [m]")
@@ -851,7 +869,26 @@ def cmd_bench(args) -> int:
 # ---------------------------------------------------------------------------
 
 def main(argv=None) -> int:
-    p = argparse.ArgumentParser(
+    # Argument errors occur before a subcommand Namespace exists. Retain
+    # argparse's usage exit code (2) but keep the requested machine-readable
+    # format for these failures too. A token after -- is positional, not a flag.
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    option_end = arguments.index("--") if "--" in arguments else len(arguments)
+    json_requested = "--json" in arguments[:option_end]
+    command = arguments[0] if arguments and not arguments[0].startswith("-") else None
+
+    class _CLIParser(argparse.ArgumentParser):
+        def error(self, message):
+            if json_requested:
+                _emit_json({
+                    "command": command,
+                    "ok": False,
+                    "error": "ArgumentError: " + message,
+                })
+                self.exit(2)
+            super().error(message)
+
+    p = _CLIParser(
         prog="photonring",
         description="Schwarzschild null geodesics, photon rings, and the inverse "
                     "problem, with no dependencies.")
@@ -879,7 +916,7 @@ def main(argv=None) -> int:
     f.set_defaults(func=cmd_fit)
 
     s = sub.add_parser("shadow",
-                       help="angular size of a shadow, in microarcseconds")
+                       help="distant-observer shadow angular size, in microarcseconds")
     s.add_argument("--mass", type=float, required=True,
                    help="black hole mass, in solar masses")
     s.add_argument("--distance", type=float, required=True,
@@ -906,7 +943,7 @@ def main(argv=None) -> int:
     _add_json(b)
     b.set_defaults(func=cmd_bench)
 
-    args = p.parse_args(argv)
+    args = p.parse_args(arguments)
 
     # A failure in a subcommand is a message on stderr and exit 1, not a
     # traceback: in --json mode stdout must stay parseable. The exit code is
