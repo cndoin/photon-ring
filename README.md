@@ -231,7 +231,10 @@ photonring render      write the SVG figures
 photonring bench       timing
 ```
 
-Every subcommand takes `--json`.
+Every subcommand takes `--json`. Numerical input errors (including NaN,
+infinity, or an unrepresentable shadow size) produce an error object with
+`"ok": false` and a nonzero exit status, not an invalid JSON success result.
+Invalid source angles are rejected before any SVG output is created.
 
 ---
 

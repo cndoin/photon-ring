@@ -89,18 +89,22 @@ DISTANCE_UNITS = {
 _UNIT_NAMES = ", ".join(sorted(DISTANCE_UNITS))
 
 
+def _require_positive_finite(value: float, label: str) -> None:
+    if not math.isfinite(value) or value <= 0.0:
+        raise ValueError("%s must be finite and positive, got %r" % (label, value))
+
+
 def _distance_to_metres(value: float, unit: str) -> float:
     """Convert a distance to metres, or say which units are accepted."""
     if not isinstance(value, float) and not isinstance(value, int):
         raise ValueError("distance must be a number, got %r" % (value,))
-    if value <= 0.0:
-        raise ValueError("distance must be positive, got %r" % (value,))
+    _require_positive_finite(value, "distance")
     key = str(unit).strip()
-    if key in DISTANCE_UNITS:
-        return float(value) * DISTANCE_UNITS[key]
     for name, size in DISTANCE_UNITS.items():
         if name.lower() == key.lower():
-            return float(value) * size
+            metres = float(value) * size
+            _require_positive_finite(metres, "converted distance in metres")
+            return metres
     raise ValueError("unknown distance unit %r; use one of %s" % (unit, _UNIT_NAMES))
 
 
@@ -158,17 +162,30 @@ def _shadow_working(mass_msun: float, distance_m: float) -> dict:
     """
     if not isinstance(mass_msun, float) and not isinstance(mass_msun, int):
         raise ValueError("mass must be a number, got %r" % (mass_msun,))
-    if mass_msun <= 0.0:
-        raise ValueError("mass must be positive, got %r" % (mass_msun,))
-    if distance_m <= 0.0:
-        raise ValueError("distance must be positive, got %r m" % (distance_m,))
+    _require_positive_finite(mass_msun, "mass")
+    _require_positive_finite(distance_m, "distance in metres")
 
     mass_kg = float(mass_msun) * M_SUN
     r_g = G * mass_kg / (C_LIGHT * C_LIGHT)          # GM/c^2, a length [m]
     bc_package = geodesic.critical_impact_parameter(r_g)
     bc_explicit = 3.0 * math.sqrt(3.0) * G * mass_kg / (C_LIGHT * C_LIGHT)
 
+    # Valid decimal inputs can still overflow or underflow in SI conversion.
+    # Reject unrepresentable intermediates rather than claim a measured angle.
+    for label, value in (("mass in kilograms", mass_kg),
+                         ("gravitational radius", r_g),
+                         ("Schwarzschild radius", 2.0 * r_g),
+                         ("critical impact parameter", bc_package),
+                         ("explicit critical impact parameter", bc_explicit)):
+        _require_positive_finite(value, label)
+
     theta_rad = bc_package / distance_m
+    theta_uas = theta_rad / UAS
+    diameter_uas = 2.0 * theta_rad / UAS
+    for label, value in (("angular radius in radians", theta_rad),
+                         ("angular radius in microarcseconds", theta_uas),
+                         ("angular diameter in microarcseconds", diameter_uas)):
+        _require_positive_finite(value, label)
     return {
         "mass_msun": float(mass_msun),
         "mass_kg": mass_kg,
@@ -180,8 +197,8 @@ def _shadow_working(mass_msun: float, distance_m: float) -> dict:
         "b_c_relative_difference": abs(bc_package - bc_explicit) / bc_explicit,
         "b_c_over_schwarzschild_radius": bc_package / (2.0 * r_g),
         "theta_rad": theta_rad,
-        "angular_radius_uas": theta_rad / UAS,
-        "angular_diameter_uas": 2.0 * theta_rad / UAS,
+        "angular_radius_uas": theta_uas,
+        "angular_diameter_uas": diameter_uas,
     }
 
 
@@ -227,7 +244,9 @@ def _wants_json(args) -> bool:
 
 def _emit_json(payload: dict) -> None:
     """One JSON object, and nothing else, on stdout."""
-    print(json.dumps(payload, indent=2))
+    # NaN and Infinity are not JSON numbers. Serialize completely before
+    # writing so main() can report a single valid error object on failure.
+    print(json.dumps(payload, indent=2, allow_nan=False))
 
 
 def _add_json(parser) -> None:
@@ -403,10 +422,12 @@ def cmd_check(args) -> int:
 # ---------------------------------------------------------------------------
 
 def cmd_render(args) -> int:
+    # Validate the requested source before creating files or doing the
+    # expensive trace. An invalid angle must not leave a broken SVG behind.
+    img = render.render_image_svg(theta_source=args.theta)
     out = pathlib.Path(args.directory)
     out.mkdir(parents=True, exist_ok=True)
     geo = render.render_trace_svg()
-    img = render.render_image_svg(theta_source=args.theta)
     write_text(out / "geodesics.svg", geo)
     write_text(out / "image.svg", img)
 
@@ -768,6 +789,9 @@ BENCH_CASES = (
 
 
 def cmd_bench(args) -> int:
+    _require_positive_finite(args.seconds, "benchmark seconds")
+    if args.repeat < 1:
+        raise ValueError("benchmark repeat must be at least one")
     resolution = _clock_resolution_seconds()
     rows = []
     for name, call, fn, note in BENCH_CASES:
@@ -884,7 +908,7 @@ def main(argv=None) -> int:
     # unchanged either way, since an uncaught exception also exits 1.
     try:
         return args.func(args)
-    except (ValueError, OSError) as exc:
+    except (ValueError, OSError, OverflowError) as exc:
         if _wants_json(args):
             _emit_json({
                 "command": getattr(args, "command", None),

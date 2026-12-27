@@ -90,6 +90,8 @@ def predict_ring_radii(theta_source: float, mass: float = 1.0,
     which is the whole answer. The geometric pile-up against r = 1 with ratio
     exp(-pi) per order is visible directly in that expression.
     """
+    if not math.isfinite(theta_source):
+        raise ValueError("source angular radius must be finite")
     if theta_source <= 0.0:
         raise ValueError("source angular radius must be positive")
     if n_images < 1:
@@ -131,6 +133,8 @@ def fit_source_radius(observed_screen_radii, mass: float = 1.0) -> dict:
     if not observed:
         raise ValueError("no usable radii")
     for r in observed:
+        if not math.isfinite(r):
+            raise ValueError("observed screen radii must be finite")
         if r <= 1.0:
             raise ValueError("a radius <= 1 is inside the shadow")
 
@@ -158,6 +162,8 @@ def fit_source_radius(observed_screen_radii, mass: float = 1.0) -> dict:
     fitted = [e["screen_radius"] for e in predicted]
     rms = math.sqrt(sum((p - q) ** 2 for p, q in zip(fitted, observed))
                     / len(observed))
+    if not math.isfinite(rms) or any(not math.isfinite(r) for r in ratios):
+        raise ValueError("fit residual or observed ratio is outside the finite range")
 
     return {
         "source_angular_radius": theta,
