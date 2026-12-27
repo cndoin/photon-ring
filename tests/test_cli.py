@@ -100,6 +100,30 @@ class TestNumericCLI(unittest.TestCase):
         self.assertAlmostEqual(data["source_angular_radius"], 0.08, places=10)
         self.assertFalse(data["mass_recoverable"])
 
+    def test_single_winding_fit_reports_consistent_rms_and_assumption(self):
+        c = math.log(216 * (7 - 4 * math.sqrt(3))) - math.pi
+        observed = 1 + math.exp(c - 0.5 - math.pi)
+        result = self.run_cli("fit", str(observed), "--json")
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        data = json.loads(result.stdout, parse_constant=_reject_non_json_number)
+        self.assertAlmostEqual(data["source_angular_radius"], 0.5, places=10)
+        self.assertAlmostEqual(data["fitted_screen_radii"][0], observed, places=12)
+        self.assertLess(data["rms_residual"], 1e-12)
+        self.assertEqual(data["observation_orders"], [1])
+        self.assertEqual(data["fit_anchor_order"], 1)
+        self.assertIn("order 1", data["order_assumption"])
+
+    def test_fit_text_labels_actual_consecutive_winding_orders(self):
+        c = math.log(216 * (7 - 4 * math.sqrt(3))) - math.pi
+        radii = [str(1 + math.exp(c - 0.5 - k * math.pi)) for k in range(3)]
+        result = self.run_cli("fit", *radii)
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertIn("order 1 -> 2", result.stdout)
+        self.assertNotIn("order 0 -> 1", result.stdout)
+
+    def test_fit_rejects_impossible_nonpositive_source(self):
+        self.error_json("fit", "1.02", "1.2")
+
     def test_python_inverse_also_rejects_nonfinite_inputs(self):
         for value in (float("nan"), float("inf"), float("-inf")):
             with self.subTest(value=value):

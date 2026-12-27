@@ -467,6 +467,10 @@ def cmd_fit(args) -> int:
             "observed_ratios": fit["observed_ratios"],
             "fitted_screen_radii": fit["fitted_screen_radii"],
             "observations": fit["observations"],
+            "observation_orders": fit["observation_orders"],
+            "fit_anchor_order": fit["fit_anchor_order"],
+            "order_assumption": fit["order_assumption"],
+            "observed_ratio_orders": fit["observed_ratio_orders"],
             "mass_recoverable": fit["mass_recoverable"],
             "why_not_mass": fit["why_not_mass"],
         })
@@ -474,11 +478,12 @@ def cmd_fit(args) -> int:
 
     print(f"source angular radius = {fit['source_angular_radius']:.12g} rad")
     print(f"rms residual          = {fit['rms_residual']:.3e}")
+    print(f"fit anchor            = winding order {fit['fit_anchor_order']} ({fit['order_assumption']})")
     print(f"predicted ratio       = {fit['predicted_ratio']:.12f}  (e^-pi)")
     print()
     print("observed consecutive ratios:")
-    for i, r in enumerate(fit["observed_ratios"]):
-        print(f"  order {i} -> {i+1}:  {r:.12f}")
+    for (i, j), r in zip(fit["observed_ratio_orders"], fit["observed_ratios"]):
+        print(f"  order {i} -> {j}:  {r:.12f}")
     print()
     print("mass is not recoverable from shape alone:")
     print(f"  {fit['why_not_mass']}")

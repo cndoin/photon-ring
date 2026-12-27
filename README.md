@@ -219,6 +219,18 @@ metric.reissner_nordstrom(1.0, 0.5)
 wave.critical_wavelength()
 ```
 
+For an inverse fit, multiple radii are indexed by image order starting at 0 (the
+direct image is only a consistency diagnostic). Preserve missing orders with
+`None` in Python, e.g. `fit_source_radius([r0, None, r2])`. A single supplied
+radius is assumed to be winding order 1; the image order is not independently
+determined. The returned `observation_orders`, `fit_anchor_order`, and
+`order_assumption` make this convention explicit, fitted radii and RMS use the
+same observed orders, and `observed_ratio_orders` identifies consecutive
+winding pairs. A radius implying a non-positive source angle is rejected, not
+clamped to a different angle. These are diagnostics of the same leading-order
+strong-deflection approximation, not an exact reconstruction of the direct
+image.
+
 ## Command line
 
 ```
